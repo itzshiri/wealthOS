@@ -1,0 +1,1229 @@
+import { useState, useEffect, useRef } from "react";
+import {
+  LineChart, Line, AreaChart, Area, PieChart, Pie, Cell,
+  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
+} from "recharts";
+
+// ─── DESIGN TOKENS ────────────────────────────────────────────────
+const T = {
+  bg:       "#080C14",
+  surface:  "#0D1420",
+  card:     "#111927",
+  border:   "#1C2A3A",
+  accent:   "#00D4AA",
+  accentDim:"#00D4AA22",
+  accentHov:"#00FFCC",
+  gold:     "#F5A623",
+  red:      "#FF4D6A",
+  blue:     "#3B82F6",
+  purple:   "#8B5CF6",
+  text:     "#E8F0FE",
+  muted:    "#6B7E9A",
+  dim:      "#3A4A5C",
+};
+
+// ─── MOCK DATA ────────────────────────────────────────────────────
+const portfolioHistory = [
+  { date: "Jan", value: 18400 }, { date: "Feb", value: 21200 },
+  { date: "Mar", value: 19800 }, { date: "Apr", value: 23600 },
+  { date: "May", value: 25100 }, { date: "Jun", value: 22900 },
+  { date: "Jul", value: 27400 }, { date: "Aug", value: 29800 },
+  { date: "Sep", value: 28200 }, { date: "Oct", value: 31500 },
+  { date: "Nov", value: 33900 }, { date: "Dec", value: 36240 },
+];
+
+const allocationData = [
+  { name: "Stocks",  value: 42, color: T.accent  },
+  { name: "ETFs",    value: 28, color: T.blue    },
+  { name: "Crypto",  value: 15, color: T.purple  },
+  { name: "Gold",    value: 10, color: T.gold    },
+  { name: "Cash",    value: 5,  color: T.muted   },
+];
+
+const holdings = [
+  { id:1, type:"stock",  name:"Apple Inc.",         ticker:"AAPL",   qty:12,   avgPrice:148.20, currentPrice:191.45, change:+29.19 },
+  { id:2, type:"etf",    name:"Vanguard S&P 500",   ticker:"VOO",    qty:8,    avgPrice:389.10, currentPrice:441.82, change:+13.55 },
+  { id:3, type:"crypto", name:"Bitcoin",             ticker:"BTC",    qty:0.18, avgPrice:28400,  currentPrice:43280,  change:+52.39 },
+  { id:4, type:"stock",  name:"NVIDIA Corp.",        ticker:"NVDA",   qty:6,    avgPrice:412.50, currentPrice:621.90, change:+50.76 },
+  { id:5, type:"gold",   name:"Gold ETF",            ticker:"GLD",    qty:15,   avgPrice:168.40, currentPrice:183.20, change:+8.79  },
+  { id:6, type:"etf",    name:"iShares MSCI World",  ticker:"IWDA",   qty:20,   avgPrice:70.30,  currentPrice:82.15,  change:+16.86 },
+  { id:7, type:"crypto", name:"Ethereum",            ticker:"ETH",    qty:1.4,  avgPrice:1620,   currentPrice:2290,   change:+41.36 },
+  { id:8, type:"cash",   name:"USD Cash",            ticker:"USD",    qty:1800, avgPrice:1,      currentPrice:1,      change:0      },
+];
+
+const lessons = {
+  beginner: [
+    { id:"b1", title:"What is Investing?",      duration:"8 min",  done:true,  locked:false },
+    { id:"b2", title:"What are ETFs?",           duration:"10 min", done:true,  locked:false },
+    { id:"b3", title:"Understanding Risk",       duration:"12 min", done:false, locked:false },
+    { id:"b4", title:"How Markets Work",         duration:"15 min", done:false, locked:false },
+  ],
+  intermediate: [
+    { id:"i1", title:"Portfolio Diversification", duration:"18 min", done:false, locked:false },
+    { id:"i2", title:"Gold vs Stocks",            duration:"14 min", done:false, locked:true  },
+    { id:"i3", title:"Crypto Basics",             duration:"20 min", done:false, locked:true  },
+    { id:"i4", title:"Reading Financial Reports", duration:"22 min", done:false, locked:true  },
+  ],
+  pro: [
+    { id:"p1", title:"Macro Economics Deep Dive", duration:"30 min", done:false, locked:true },
+    { id:"p2", title:"Interest Rates Impact",     duration:"25 min", done:false, locked:true },
+    { id:"p3", title:"Asset Cycles & Timing",     duration:"28 min", done:false, locked:true },
+    { id:"p4", title:"Hedge Fund Strategies",     duration:"35 min", done:false, locked:true },
+  ],
+};
+
+const aiInsights = [
+  { icon:"⚠️", level:"warn",  text:"37% of your portfolio is in high-volatility assets. Consider hedging with more defensive positions." },
+  { icon:"📈", level:"good",  text:"Your stock allocation has outperformed your target benchmark by 8.2% this year." },
+  { icon:"💡", level:"tip",   text:"You're underexposed to bonds and defensive ETFs. Adding 10–15% could reduce drawdown risk." },
+  { icon:"🔁", level:"tip",   text:"Bitcoin is now 15% of your portfolio — above your 10% crypto ceiling. Consider rebalancing." },
+];
+
+// ─── HELPERS ──────────────────────────────────────────────────────
+const fmt = (n, decimals = 2) =>
+  new Intl.NumberFormat("en-US", { minimumFractionDigits: decimals, maximumFractionDigits: decimals }).format(n);
+
+const fmtUSD = (n) =>
+  new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 0 }).format(n);
+
+const holdingValue = (h) => h.qty * h.currentPrice;
+const holdingPnl   = (h) => (h.currentPrice - h.avgPrice) * h.qty;
+
+const totalValue = holdings.reduce((sum, h) => sum + holdingValue(h), 0);
+const totalPnl   = holdings.reduce((sum, h) => sum + holdingPnl(h), 0);
+const totalCost  = holdings.reduce((sum, h) => sum + h.qty * h.avgPrice, 0);
+const totalPnlPct = ((totalValue - totalCost) / totalCost) * 100;
+
+const typeColors = { stock: T.accent, etf: T.blue, crypto: T.purple, gold: T.gold, cash: T.muted };
+const typeBadge  = { stock:"STOCK", etf:"ETF", crypto:"CRYPTO", gold:"GOLD", cash:"CASH" };
+
+// ─── GLOBAL STYLES ────────────────────────────────────────────────
+const globalCSS = `
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
+  body { background: ${T.bg}; color: ${T.text}; font-family: 'Syne', sans-serif; overflow-x: hidden; }
+
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: ${T.bg}; }
+  ::-webkit-scrollbar-thumb { background: ${T.dim}; border-radius: 2px; }
+
+  .mono { font-family: 'JetBrains Mono', monospace; }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; } 50% { opacity: 0.5; }
+  }
+  @keyframes shimmer {
+    0% { background-position: -200% center; }
+    100% { background-position: 200% center; }
+  }
+  @keyframes spin {
+    from { transform: rotate(0deg); } to { transform: rotate(360deg); }
+  }
+  @keyframes glow {
+    0%, 100% { box-shadow: 0 0 10px ${T.accent}44; }
+    50% { box-shadow: 0 0 24px ${T.accent}88; }
+  }
+
+  .fade-up { animation: fadeUp 0.5s ease both; }
+  .fade-up-1 { animation: fadeUp 0.5s 0.05s ease both; }
+  .fade-up-2 { animation: fadeUp 0.5s 0.10s ease both; }
+  .fade-up-3 { animation: fadeUp 0.5s 0.15s ease both; }
+  .fade-up-4 { animation: fadeUp 0.5s 0.20s ease both; }
+  .fade-up-5 { animation: fadeUp 0.5s 0.25s ease both; }
+
+  .glow-btn {
+    animation: glow 2.5s infinite;
+    transition: all 0.2s ease;
+  }
+  .glow-btn:hover {
+    transform: translateY(-1px);
+    filter: brightness(1.15);
+  }
+
+  .card-hover {
+    transition: border-color 0.2s, transform 0.2s, box-shadow 0.2s;
+  }
+  .card-hover:hover {
+    border-color: ${T.dim} !important;
+    transform: translateY(-2px);
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+  }
+
+  .nav-item { transition: all 0.15s ease; }
+  .nav-item:hover { color: ${T.accent} !important; }
+  .nav-item.active { color: ${T.accent} !important; }
+
+  .row-hover:hover { background: ${T.border}44 !important; }
+
+  .tab-btn { transition: all 0.15s ease; cursor: pointer; }
+  .tab-btn:hover { color: ${T.text} !important; }
+
+  .badge {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 10px;
+    font-weight: 500;
+    padding: 2px 6px;
+    border-radius: 3px;
+    letter-spacing: 0.05em;
+  }
+
+  .progress-bar {
+    height: 3px;
+    border-radius: 2px;
+    background: ${T.border};
+    overflow: hidden;
+  }
+  .progress-fill {
+    height: 100%;
+    border-radius: 2px;
+    transition: width 1s ease;
+  }
+
+  input, select {
+    background: ${T.bg};
+    border: 1px solid ${T.border};
+    color: ${T.text};
+    font-family: 'Syne', sans-serif;
+    font-size: 14px;
+    padding: 10px 14px;
+    border-radius: 8px;
+    outline: none;
+    transition: border-color 0.15s;
+    width: 100%;
+  }
+  input:focus, select:focus { border-color: ${T.accent}88; }
+  input::placeholder { color: ${T.muted}; }
+  select option { background: ${T.surface}; }
+
+  label { font-size: 12px; color: ${T.muted}; text-transform: uppercase; letter-spacing: 0.08em; display: block; margin-bottom: 6px; }
+
+  .custom-tooltip {
+    background: ${T.card};
+    border: 1px solid ${T.border};
+    border-radius: 8px;
+    padding: 10px 14px;
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 12px;
+  }
+`;
+
+// ─── SUB-COMPONENTS ───────────────────────────────────────────────
+
+function Logo() {
+  return (
+    <div style={{ display:"flex", alignItems:"center", gap:10, cursor:"pointer" }}>
+      <div style={{
+        width:34, height:34, borderRadius:8,
+        background:`linear-gradient(135deg, ${T.accent}, ${T.blue})`,
+        display:"flex", alignItems:"center", justifyContent:"center",
+        fontWeight:800, fontSize:16, color:"#000", letterSpacing:"-0.02em"
+      }}>W</div>
+      <span style={{ fontWeight:800, fontSize:18, letterSpacing:"-0.03em" }}>
+        Wealth<span style={{ color:T.accent }}>OS</span>
+      </span>
+    </div>
+  );
+}
+
+function StatCard({ label, value, sub, color, delay="" }) {
+  return (
+    <div className={`card-hover fade-up${delay}`} style={{
+      background:T.card, border:`1px solid ${T.border}`,
+      borderRadius:12, padding:"20px 24px", flex:1, minWidth:0
+    }}>
+      <div style={{ fontSize:11, color:T.muted, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:8 }}>{label}</div>
+      <div style={{ fontSize:26, fontWeight:800, letterSpacing:"-0.03em", color: color || T.text }}>{value}</div>
+      {sub && <div style={{ fontSize:12, color:T.muted, marginTop:4 }}>{sub}</div>}
+    </div>
+  );
+}
+
+function CustomTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  return (
+    <div className="custom-tooltip">
+      <div style={{ color:T.muted, marginBottom:4 }}>{label}</div>
+      <div style={{ color:T.accent, fontWeight:600 }}>{fmtUSD(payload[0]?.value)}</div>
+    </div>
+  );
+}
+
+function RiskMeter({ level }) {
+  const levels = { low:1, medium:2, high:3 };
+  const colors  = { low:T.accent, medium:T.gold, high:T.red };
+  const n = levels[level] || 2;
+  return (
+    <div style={{ display:"flex", alignItems:"center", gap:6 }}>
+      {[1,2,3].map(i => (
+        <div key={i} style={{
+          width:20, height:8, borderRadius:3,
+          background: i <= n ? colors[level] : T.border,
+          transition:"background 0.3s"
+        }}/>
+      ))}
+      <span style={{ fontSize:12, color:colors[level], textTransform:"capitalize", marginLeft:4 }}>{level}</span>
+    </div>
+  );
+}
+
+function PnlBadge({ pct, abs }) {
+  const pos = pct >= 0;
+  return (
+    <div style={{ textAlign:"right" }}>
+      <div className="mono" style={{ fontSize:13, fontWeight:600, color: pos ? T.accent : T.red }}>
+        {pos ? "+" : ""}{fmt(pct)}%
+      </div>
+      <div className="mono" style={{ fontSize:11, color:T.muted }}>
+        {pos ? "+" : "-"}{fmtUSD(Math.abs(abs))}
+      </div>
+    </div>
+  );
+}
+
+// ─── PAGES ────────────────────────────────────────────────────────
+
+// LOGIN PAGE
+function LoginPage({ onLogin }) {
+  const [email, setEmail] = useState("demo@wealthos.app");
+  const [pass, setPass]   = useState("password");
+  const [loading, setLoading] = useState(false);
+
+  const handle = () => {
+    setLoading(true);
+    setTimeout(() => { setLoading(false); onLogin(); }, 900);
+  };
+
+  return (
+    <div style={{
+      minHeight:"100vh", display:"flex", alignItems:"center", justifyContent:"center",
+      background:T.bg, position:"relative", overflow:"hidden"
+    }}>
+      {/* BG mesh */}
+      <div style={{
+        position:"absolute", inset:0, pointerEvents:"none",
+        background:`radial-gradient(ellipse 60% 60% at 20% 20%, ${T.accent}0A 0%, transparent 70%),
+                    radial-gradient(ellipse 50% 50% at 80% 80%, ${T.blue}0A 0%, transparent 70%)`
+      }}/>
+      <div style={{
+        position:"absolute", top:"10%", left:"5%", width:2, height:200,
+        background:`linear-gradient(to bottom, transparent, ${T.accent}44, transparent)`,
+        animation:"pulse 3s infinite"
+      }}/>
+      <div style={{
+        position:"absolute", bottom:"15%", right:"8%", width:2, height:140,
+        background:`linear-gradient(to bottom, transparent, ${T.blue}44, transparent)`,
+        animation:"pulse 4s 1s infinite"
+      }}/>
+
+      <div className="fade-up" style={{
+        width:"100%", maxWidth:420, padding:"0 24px"
+      }}>
+        <div style={{ textAlign:"center", marginBottom:36 }}>
+          <Logo />
+          <p style={{ color:T.muted, fontSize:14, marginTop:12 }}>Unified investment intelligence</p>
+        </div>
+
+        <div style={{
+          background:T.card, border:`1px solid ${T.border}`,
+          borderRadius:16, padding:32
+        }}>
+          <h2 style={{ fontSize:20, fontWeight:700, marginBottom:24 }}>Sign in</h2>
+
+          <div style={{ marginBottom:16 }}>
+            <label>Email</label>
+            <input value={email} onChange={e=>setEmail(e.target.value)} type="email" placeholder="you@email.com"/>
+          </div>
+          <div style={{ marginBottom:24 }}>
+            <label>Password</label>
+            <input value={pass} onChange={e=>setPass(e.target.value)} type="password" placeholder="••••••••"/>
+          </div>
+
+          <button
+            className="glow-btn"
+            onClick={handle}
+            style={{
+              width:"100%", padding:"13px 0",
+              background:`linear-gradient(135deg, ${T.accent}, ${T.blue})`,
+              border:"none", borderRadius:10, color:"#000",
+              fontFamily:"'Syne',sans-serif", fontSize:15, fontWeight:700, cursor:"pointer",
+              opacity: loading ? 0.7 : 1
+            }}>
+            {loading ? "Signing in…" : "Continue →"}
+          </button>
+
+          <div style={{
+            display:"flex", alignItems:"center", gap:12, margin:"20px 0",
+            color:T.muted, fontSize:12
+          }}>
+            <div style={{ flex:1, height:1, background:T.border }}/>
+            <span>or</span>
+            <div style={{ flex:1, height:1, background:T.border }}/>
+          </div>
+
+          <button style={{
+            width:"100%", padding:"12px 0",
+            background:"transparent", border:`1px solid ${T.border}`,
+            borderRadius:10, color:T.text,
+            fontFamily:"'Syne',sans-serif", fontSize:14, fontWeight:600, cursor:"pointer",
+            display:"flex", alignItems:"center", justifyContent:"center", gap:8, transition:"border-color 0.2s"
+          }}
+          onMouseEnter={e=>e.currentTarget.style.borderColor=T.dim}
+          onMouseLeave={e=>e.currentTarget.style.borderColor=T.border}>
+            <span style={{ fontSize:18 }}>G</span> Continue with Google
+          </button>
+
+          <p style={{ textAlign:"center", fontSize:12, color:T.muted, marginTop:20 }}>
+            Don't have an account? <span style={{ color:T.accent, cursor:"pointer" }}>Create one free</span>
+          </p>
+        </div>
+
+        <p style={{ textAlign:"center", fontSize:11, color:T.dim, marginTop:20 }}>
+          🔒 Bank-grade encryption · SOC2 compliant · GDPR ready
+        </p>
+      </div>
+    </div>
+  );
+}
+
+// DASHBOARD
+function DashboardPage() {
+  const risk = totalPnlPct > 35 ? "high" : totalPnlPct > 15 ? "medium" : "low";
+  return (
+    <div>
+      <div className="fade-up" style={{ marginBottom:28 }}>
+        <div style={{ display:"flex", alignItems:"flex-start", justifyContent:"space-between", flexWrap:"wrap", gap:12 }}>
+          <div>
+            <h1 style={{ fontSize:26, fontWeight:800, letterSpacing:"-0.03em" }}>Good morning, Shiri 👋</h1>
+            <p style={{ color:T.muted, fontSize:14, marginTop:4 }}>Here's your portfolio snapshot for today.</p>
+          </div>
+          <div style={{ display:"flex", gap:10 }}>
+            <button style={{
+              background:T.card, border:`1px solid ${T.border}`, borderRadius:8,
+              color:T.text, padding:"9px 16px", fontFamily:"'Syne',sans-serif",
+              fontSize:13, fontWeight:600, cursor:"pointer"
+            }}>+ Add Asset</button>
+            <button className="glow-btn" style={{
+              background:`linear-gradient(135deg, ${T.accent}, ${T.blue})`,
+              border:"none", borderRadius:8,
+              color:"#000", padding:"9px 16px", fontFamily:"'Syne',sans-serif",
+              fontSize:13, fontWeight:700, cursor:"pointer"
+            }}>Upgrade to Pro</button>
+          </div>
+        </div>
+      </div>
+
+      {/* STAT CARDS */}
+      <div style={{ display:"flex", gap:14, marginBottom:20, flexWrap:"wrap" }}>
+        <StatCard delay="-1" label="Total Portfolio" value={fmtUSD(totalValue)} sub="Across all assets" color={T.text}/>
+        <StatCard delay="-2" label="Total Gain/Loss" value={`+${fmtUSD(totalPnl)}`} sub={`+${fmt(totalPnlPct)}% all time`} color={T.accent}/>
+        <StatCard delay="-3" label="Day Change" value="+$382.40" sub="+1.06% today" color={T.accent}/>
+        <StatCard delay="-4" label="Risk Level" value={<RiskMeter level={risk}/>} sub="Based on allocation"/>
+      </div>
+
+      {/* MAIN CHART + ALLOCATION */}
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 320px", gap:16, marginBottom:20 }}>
+        {/* Chart */}
+        <div className="card-hover fade-up-2" style={{
+          background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:24
+        }}>
+          <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:20 }}>
+            <div>
+              <div style={{ fontSize:13, color:T.muted, marginBottom:4 }}>Portfolio Performance</div>
+              <div style={{ fontSize:22, fontWeight:800, letterSpacing:"-0.02em" }}>{fmtUSD(totalValue)}</div>
+            </div>
+            <div className="mono" style={{
+              background:`${T.accent}15`, border:`1px solid ${T.accent}33`,
+              borderRadius:6, padding:"4px 10px", fontSize:12, color:T.accent
+            }}>+{fmt(totalPnlPct)}% YTD</div>
+          </div>
+          <ResponsiveContainer width="100%" height={200}>
+            <AreaChart data={portfolioHistory}>
+              <defs>
+                <linearGradient id="pg" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%"  stopColor={T.accent} stopOpacity={0.25}/>
+                  <stop offset="95%" stopColor={T.accent} stopOpacity={0}/>
+                </linearGradient>
+              </defs>
+              <CartesianGrid strokeDasharray="3 3" stroke={T.border} vertical={false}/>
+              <XAxis dataKey="date" tick={{ fill:T.muted, fontSize:11, fontFamily:"'JetBrains Mono'" }} axisLine={false} tickLine={false}/>
+              <YAxis tick={{ fill:T.muted, fontSize:11, fontFamily:"'JetBrains Mono'" }} axisLine={false} tickLine={false}
+                tickFormatter={v=>`$${(v/1000).toFixed(0)}k`}/>
+              <Tooltip content={<CustomTooltip/>}/>
+              <Area type="monotone" dataKey="value" stroke={T.accent} strokeWidth={2}
+                fill="url(#pg)" dot={false} activeDot={{ r:4, fill:T.accent }}/>
+            </AreaChart>
+          </ResponsiveContainer>
+        </div>
+
+        {/* Allocation */}
+        <div className="card-hover fade-up-3" style={{
+          background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:24
+        }}>
+          <div style={{ fontSize:13, color:T.muted, marginBottom:16 }}>Asset Allocation</div>
+          <ResponsiveContainer width="100%" height={160}>
+            <PieChart>
+              <Pie data={allocationData} cx="50%" cy="50%" innerRadius={50} outerRadius={72}
+                dataKey="value" paddingAngle={3} strokeWidth={0}>
+                {allocationData.map((d,i)=><Cell key={i} fill={d.color}/>)}
+              </Pie>
+            </PieChart>
+          </ResponsiveContainer>
+          <div style={{ display:"flex", flexDirection:"column", gap:8, marginTop:8 }}>
+            {allocationData.map(d=>(
+              <div key={d.name} style={{ display:"flex", alignItems:"center", justifyContent:"space-between" }}>
+                <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                  <div style={{ width:8, height:8, borderRadius:2, background:d.color }}/>
+                  <span style={{ fontSize:12, color:T.muted }}>{d.name}</span>
+                </div>
+                <span className="mono" style={{ fontSize:12, color:T.text }}>{d.value}%</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* HOLDINGS TABLE */}
+      <div className="card-hover fade-up-4" style={{
+        background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:24, marginBottom:20
+      }}>
+        <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:18 }}>
+          <div style={{ fontSize:15, fontWeight:700 }}>Holdings</div>
+          <span style={{ fontSize:12, color:T.muted }}>{holdings.length} positions</span>
+        </div>
+        <div>
+          <div style={{
+            display:"grid", gridTemplateColumns:"2fr 1fr 1fr 1fr 1fr",
+            padding:"0 8px 10px", borderBottom:`1px solid ${T.border}`
+          }}>
+            {["Asset","Quantity","Avg Price","Current","P&L"].map(h=>(
+              <div key={h} style={{ fontSize:11, color:T.muted, textTransform:"uppercase", letterSpacing:"0.08em" }}>{h}</div>
+            ))}
+          </div>
+          {holdings.map((h,i)=>(
+            <div key={h.id} className="row-hover" style={{
+              display:"grid", gridTemplateColumns:"2fr 1fr 1fr 1fr 1fr",
+              padding:"12px 8px", borderBottom: i<holdings.length-1 ? `1px solid ${T.border}22` : "none",
+              cursor:"pointer", borderRadius:6, transition:"background 0.15s"
+            }}>
+              <div style={{ display:"flex", alignItems:"center", gap:10 }}>
+                <div style={{
+                  width:32, height:32, borderRadius:8,
+                  background:`${typeColors[h.type]}22`, border:`1px solid ${typeColors[h.type]}44`,
+                  display:"flex", alignItems:"center", justifyContent:"center",
+                  fontSize:11, fontWeight:700, color:typeColors[h.type], fontFamily:"'JetBrains Mono'"
+                }}>{h.ticker.slice(0,3)}</div>
+                <div>
+                  <div style={{ fontSize:13, fontWeight:600 }}>{h.name}</div>
+                  <span className="badge" style={{ background:`${typeColors[h.type]}22`, color:typeColors[h.type] }}>
+                    {typeBadge[h.type]}
+                  </span>
+                </div>
+              </div>
+              <div className="mono" style={{ fontSize:13, display:"flex", alignItems:"center" }}>{fmt(h.qty, h.qty < 10 ? 4 : 0)}</div>
+              <div className="mono" style={{ fontSize:13, display:"flex", alignItems:"center", color:T.muted }}>${fmt(h.avgPrice)}</div>
+              <div className="mono" style={{ fontSize:13, display:"flex", alignItems:"center" }}>${fmt(h.currentPrice)}</div>
+              <div style={{ display:"flex", alignItems:"center" }}>
+                <PnlBadge pct={h.change} abs={holdingPnl(h)}/>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* AI INSIGHTS */}
+      <div className="fade-up-5" style={{
+        background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:24
+      }}>
+        <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:16 }}>
+          <div style={{
+            width:28, height:28, borderRadius:6,
+            background:`linear-gradient(135deg, ${T.purple}, ${T.blue})`,
+            display:"flex", alignItems:"center", justifyContent:"center", fontSize:14
+          }}>✦</div>
+          <div style={{ fontSize:15, fontWeight:700 }}>AI Insights</div>
+          <span className="badge" style={{ background:`${T.purple}22`, color:T.purple }}>BETA</span>
+        </div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:12 }}>
+          {aiInsights.map((ins,i)=>(
+            <div key={i} style={{
+              background:T.surface, border:`1px solid ${T.border}`,
+              borderRadius:10, padding:"14px 16px", display:"flex", gap:12
+            }}>
+              <span style={{ fontSize:18 }}>{ins.icon}</span>
+              <p style={{ fontSize:13, color:T.muted, lineHeight:1.5 }}>{ins.text}</p>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ADD ASSET PAGE
+function AddAssetPage() {
+  const [form, setForm] = useState({ type:"stock", name:"", ticker:"", qty:"", price:"", date:"" });
+  const [saved, setSaved] = useState(false);
+
+  const set = (k,v) => setForm(f=>({...f,[k]:v}));
+
+  const submit = () => {
+    setSaved(true);
+    setTimeout(()=>setSaved(false), 2500);
+  };
+
+  return (
+    <div style={{ maxWidth:640 }}>
+      <div className="fade-up" style={{ marginBottom:28 }}>
+        <h1 style={{ fontSize:24, fontWeight:800, letterSpacing:"-0.03em" }}>Add Asset</h1>
+        <p style={{ color:T.muted, fontSize:14, marginTop:4 }}>Manually record a new investment position.</p>
+      </div>
+
+      <div className="fade-up-1" style={{
+        background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:32
+      }}>
+        {/* Asset type selector */}
+        <div style={{ marginBottom:24 }}>
+          <label>Asset Type</label>
+          <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
+            {Object.keys(typeColors).map(t=>(
+              <button key={t} onClick={()=>set("type",t)} style={{
+                padding:"8px 16px", borderRadius:8, cursor:"pointer",
+                fontFamily:"'Syne',sans-serif", fontSize:13, fontWeight:600,
+                border: `1px solid ${form.type===t ? typeColors[t] : T.border}`,
+                background: form.type===t ? `${typeColors[t]}18` : "transparent",
+                color: form.type===t ? typeColors[t] : T.muted,
+                textTransform:"capitalize", transition:"all 0.15s"
+              }}>{t}</button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:16, marginBottom:16 }}>
+          <div>
+            <label>Asset Name</label>
+            <input value={form.name} onChange={e=>set("name",e.target.value)} placeholder="e.g. Apple Inc."/>
+          </div>
+          <div>
+            <label>Ticker / Symbol</label>
+            <input value={form.ticker} onChange={e=>set("ticker",e.target.value.toUpperCase())} placeholder="e.g. AAPL"/>
+          </div>
+        </div>
+
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16, marginBottom:24 }}>
+          <div>
+            <label>Quantity</label>
+            <input value={form.qty} onChange={e=>set("qty",e.target.value)} type="number" placeholder="0.00"/>
+          </div>
+          <div>
+            <label>Avg Purchase Price ($)</label>
+            <input value={form.price} onChange={e=>set("price",e.target.value)} type="number" placeholder="0.00"/>
+          </div>
+          <div>
+            <label>Purchase Date</label>
+            <input value={form.date} onChange={e=>set("date",e.target.value)} type="date"/>
+          </div>
+        </div>
+
+        {form.qty && form.price && (
+          <div style={{
+            background:T.surface, border:`1px solid ${T.border}`,
+            borderRadius:10, padding:"14px 18px", marginBottom:20,
+            display:"flex", justifyContent:"space-between", alignItems:"center"
+          }}>
+            <span style={{ fontSize:13, color:T.muted }}>Total Cost Basis</span>
+            <span className="mono" style={{ fontSize:16, fontWeight:700, color:T.accent }}>
+              {fmtUSD((parseFloat(form.qty)||0) * (parseFloat(form.price)||0))}
+            </span>
+          </div>
+        )}
+
+        <button
+          className="glow-btn"
+          onClick={submit}
+          style={{
+            width:"100%", padding:"13px 0",
+            background: saved ? T.accent : `linear-gradient(135deg, ${T.accent}, ${T.blue})`,
+            border:"none", borderRadius:10,
+            color:"#000", fontFamily:"'Syne',sans-serif",
+            fontSize:15, fontWeight:700, cursor:"pointer"
+          }}>
+          {saved ? "✓ Asset Added!" : "Add to Portfolio"}
+        </button>
+      </div>
+
+      {/* Tips */}
+      <div className="fade-up-2" style={{ marginTop:16 }}>
+        <div style={{
+          background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:20
+        }}>
+          <div style={{ fontSize:12, color:T.muted, marginBottom:12, textTransform:"uppercase", letterSpacing:"0.08em" }}>Tips</div>
+          {[
+            "Use the ticker symbol exactly as it appears on exchanges (e.g. BTC, ETH, AAPL).",
+            "For crypto, use your average buy price in USD.",
+            "Connect a broker account in Settings to auto-sync holdings.",
+          ].map((t,i)=>(
+            <div key={i} style={{ display:"flex", gap:10, marginBottom:i<2?8:0 }}>
+              <span style={{ color:T.accent, fontSize:13 }}>→</span>
+              <span style={{ fontSize:13, color:T.muted, lineHeight:1.5 }}>{t}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ANALYTICS PAGE
+function AnalyticsPage() {
+  const monthlyData = portfolioHistory.map((p,i)=>({
+    ...p,
+    gain: i>0 ? p.value - portfolioHistory[i-1].value : 0
+  }));
+
+  return (
+    <div>
+      <div className="fade-up" style={{ marginBottom:28 }}>
+        <h1 style={{ fontSize:24, fontWeight:800, letterSpacing:"-0.03em" }}>Analytics</h1>
+        <p style={{ color:T.muted, fontSize:14, marginTop:4 }}>Deep performance insights across your portfolio.</p>
+      </div>
+
+      {/* Category P&L */}
+      <div className="fade-up-1" style={{
+        background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:24, marginBottom:16
+      }}>
+        <div style={{ fontSize:15, fontWeight:700, marginBottom:20 }}>Gains/Loss by Category</div>
+        <div style={{ display:"flex", flexDirection:"column", gap:14 }}>
+          {allocationData.map(cat=>{
+            const catHoldings = holdings.filter(h=>h.type===cat.name.toLowerCase());
+            const catPnl = catHoldings.reduce((s,h)=>s+holdingPnl(h),0);
+            const catVal = catHoldings.reduce((s,h)=>s+holdingValue(h),0);
+            const catPct = catVal>0 ? (catPnl/(catVal-catPnl))*100 : 0;
+            const barW = Math.min(Math.abs(catPct)*1.5, 100);
+            return (
+              <div key={cat.name}>
+                <div style={{ display:"flex", justifyContent:"space-between", marginBottom:6 }}>
+                  <div style={{ display:"flex", alignItems:"center", gap:8 }}>
+                    <div style={{ width:8, height:8, borderRadius:2, background:cat.color }}/>
+                    <span style={{ fontSize:13, fontWeight:600 }}>{cat.name}</span>
+                  </div>
+                  <div className="mono" style={{ fontSize:13, color: catPnl>=0?T.accent:T.red }}>
+                    {catPnl>=0?"+":""}{fmtUSD(catPnl)} ({catPct>=0?"+":""}{fmt(catPct)}%)
+                  </div>
+                </div>
+                <div className="progress-bar">
+                  <div className="progress-fill" style={{ width:`${barW}%`, background:cat.color }}/>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Monthly bars */}
+      <div className="fade-up-2" style={{
+        background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:24, marginBottom:16
+      }}>
+        <div style={{ fontSize:15, fontWeight:700, marginBottom:20 }}>Monthly Change ($)</div>
+        <ResponsiveContainer width="100%" height={200}>
+          <LineChart data={monthlyData}>
+            <CartesianGrid strokeDasharray="3 3" stroke={T.border} vertical={false}/>
+            <XAxis dataKey="date" tick={{ fill:T.muted, fontSize:11, fontFamily:"'JetBrains Mono'" }} axisLine={false} tickLine={false}/>
+            <YAxis tick={{ fill:T.muted, fontSize:11, fontFamily:"'JetBrains Mono'" }} axisLine={false} tickLine={false}
+              tickFormatter={v=>`$${(v/1000).toFixed(0)}k`}/>
+            <Tooltip content={<CustomTooltip/>}/>
+            <Line type="monotone" dataKey="value" stroke={T.blue} strokeWidth={2} dot={{ r:3, fill:T.blue }} activeDot={{ r:5 }}/>
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
+
+      {/* Risk breakdown */}
+      <div className="fade-up-3" style={{
+        background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:24
+      }}>
+        <div style={{ fontSize:15, fontWeight:700, marginBottom:16 }}>Risk Breakdown</div>
+        <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:14 }}>
+          {[
+            { label:"High Risk",   pct:37, assets:"Crypto, Growth stocks", color:T.red    },
+            { label:"Medium Risk", pct:42, assets:"ETFs, Blue chips",       color:T.gold   },
+            { label:"Low Risk",    pct:21, assets:"Gold, Cash",             color:T.accent },
+          ].map(r=>(
+            <div key={r.label} style={{
+              background:T.surface, border:`1px solid ${r.color}33`,
+              borderRadius:10, padding:16
+            }}>
+              <div style={{ fontSize:11, color:T.muted, textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:8 }}>{r.label}</div>
+              <div style={{ fontSize:26, fontWeight:800, color:r.color, marginBottom:4 }}>{r.pct}%</div>
+              <div style={{ fontSize:12, color:T.muted }}>{r.assets}</div>
+              <div className="progress-bar" style={{ marginTop:10 }}>
+                <div className="progress-fill" style={{ width:`${r.pct}%`, background:r.color }}/>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// LEARN PAGE
+function LearnPage() {
+  const [activeLevel, setActiveLevel] = useState("beginner");
+  const levelColors = { beginner:T.accent, intermediate:T.gold, pro:T.purple };
+  const levelCurrent = lessons[activeLevel];
+  const done = levelCurrent.filter(l=>l.done).length;
+
+  return (
+    <div>
+      <div className="fade-up" style={{ marginBottom:28 }}>
+        <h1 style={{ fontSize:24, fontWeight:800, letterSpacing:"-0.03em" }}>Learning Paths</h1>
+        <p style={{ color:T.muted, fontSize:14, marginTop:4 }}>Structured investing education — from basics to pro strategies.</p>
+      </div>
+
+      {/* Level tabs */}
+      <div className="fade-up-1" style={{ display:"flex", gap:8, marginBottom:20 }}>
+        {Object.keys(lessons).map(lvl=>(
+          <button key={lvl} className="tab-btn" onClick={()=>setActiveLevel(lvl)} style={{
+            padding:"10px 20px", borderRadius:8,
+            border:`1px solid ${activeLevel===lvl ? levelColors[lvl] : T.border}`,
+            background: activeLevel===lvl ? `${levelColors[lvl]}15` : "transparent",
+            color: activeLevel===lvl ? levelColors[lvl] : T.muted,
+            fontFamily:"'Syne',sans-serif", fontSize:13, fontWeight:600,
+            textTransform:"capitalize"
+          }}>{lvl}</button>
+        ))}
+      </div>
+
+      {/* Progress banner */}
+      <div className="fade-up-2" style={{
+        background:T.card, border:`1px solid ${T.border}`,
+        borderRadius:12, padding:"18px 24px", marginBottom:16,
+        display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:12
+      }}>
+        <div>
+          <div style={{ fontSize:14, fontWeight:600, marginBottom:4, textTransform:"capitalize" }}>
+            {activeLevel} Track Progress
+          </div>
+          <div style={{ fontSize:12, color:T.muted }}>{done} of {levelCurrent.length} lessons complete</div>
+        </div>
+        <div style={{ flex:1, maxWidth:260 }}>
+          <div className="progress-bar" style={{ height:6 }}>
+            <div className="progress-fill" style={{
+              width:`${(done/levelCurrent.length)*100}%`,
+              background:levelColors[activeLevel]
+            }}/>
+          </div>
+        </div>
+        <span className="mono" style={{ fontSize:13, color:levelColors[activeLevel] }}>
+          {Math.round((done/levelCurrent.length)*100)}%
+        </span>
+      </div>
+
+      {/* Lessons */}
+      <div style={{ display:"flex", flexDirection:"column", gap:10 }}>
+        {levelCurrent.map((lesson,i)=>(
+          <div key={lesson.id} className="card-hover fade-up" style={{
+            background:T.card, border:`1px solid ${lesson.locked ? T.border : (lesson.done ? `${levelColors[activeLevel]}33` : T.border)}`,
+            borderRadius:12, padding:"18px 22px",
+            display:"flex", alignItems:"center", gap:16, cursor: lesson.locked ? "not-allowed" : "pointer",
+            opacity: lesson.locked ? 0.55 : 1,
+            animationDelay:`${i*0.06}s`
+          }}>
+            {/* Status icon */}
+            <div style={{
+              width:36, height:36, borderRadius:9, flexShrink:0,
+              background: lesson.done ? `${levelColors[activeLevel]}22` : T.surface,
+              border: `1px solid ${lesson.done ? levelColors[activeLevel] : T.border}`,
+              display:"flex", alignItems:"center", justifyContent:"center", fontSize:16
+            }}>
+              {lesson.locked ? "🔒" : lesson.done ? "✓" : "▶"}
+            </div>
+
+            <div style={{ flex:1 }}>
+              <div style={{ fontSize:14, fontWeight:600, marginBottom:3 }}>{lesson.title}</div>
+              <div style={{ fontSize:12, color:T.muted }}>{lesson.duration} read</div>
+            </div>
+
+            {lesson.done && (
+              <span className="badge" style={{ background:`${levelColors[activeLevel]}22`, color:levelColors[activeLevel] }}>
+                COMPLETE
+              </span>
+            )}
+            {lesson.locked && (
+              <span className="badge" style={{ background:`${T.muted}22`, color:T.muted }}>PRO</span>
+            )}
+            {!lesson.done && !lesson.locked && (
+              <span style={{ color:T.muted, fontSize:18 }}>→</span>
+            )}
+          </div>
+        ))}
+      </div>
+
+      {/* Upgrade CTA for pro */}
+      {activeLevel === "pro" && (
+        <div className="fade-up-4" style={{
+          marginTop:20, background:`linear-gradient(135deg, ${T.purple}22, ${T.blue}22)`,
+          border:`1px solid ${T.purple}44`, borderRadius:12, padding:24, textAlign:"center"
+        }}>
+          <div style={{ fontSize:22 }}>✦</div>
+          <div style={{ fontSize:16, fontWeight:700, marginTop:8, marginBottom:6 }}>Unlock Pro Lessons</div>
+          <p style={{ fontSize:13, color:T.muted, marginBottom:16 }}>
+            Get access to all 12 Pro modules including macro economics, asset cycles, and hedge fund strategies.
+          </p>
+          <button className="glow-btn" style={{
+            background:`linear-gradient(135deg, ${T.purple}, ${T.blue})`,
+            border:"none", borderRadius:8, color:"#fff",
+            fontFamily:"'Syne',sans-serif", fontSize:14, fontWeight:700,
+            padding:"11px 28px", cursor:"pointer"
+          }}>Upgrade to Pro — $9.99/mo</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// SUBSCRIPTION PAGE
+function SubscriptionPage() {
+  const [billing, setBilling] = useState("monthly");
+  const [selected, setSelected] = useState("pro");
+
+  const plans = [
+    {
+      id:"free", name:"Free", price:0, color:T.muted,
+      features:["1 portfolio","Up to 10 assets","Basic charts","Beginner lessons","Community support"]
+    },
+    {
+      id:"pro", name:"Pro", price: billing==="monthly" ? 9.99 : 7.99, color:T.accent,
+      badge:"Most Popular",
+      features:["Unlimited portfolios","Unlimited assets","Advanced analytics","All learning paths","AI Insights","Priority support","Export to CSV/PDF"]
+    },
+    {
+      id:"elite", name:"Elite", price: billing==="monthly" ? 24.99 : 19.99, color:T.gold,
+      features:["Everything in Pro","API integrations","Broker connections","Custom alerts","Tax loss harvesting","Dedicated account manager"]
+    },
+  ];
+
+  return (
+    <div>
+      <div className="fade-up" style={{ marginBottom:28 }}>
+        <h1 style={{ fontSize:24, fontWeight:800, letterSpacing:"-0.03em" }}>Upgrade Your Plan</h1>
+        <p style={{ color:T.muted, fontSize:14, marginTop:4 }}>Unlock the full power of WealthOS.</p>
+      </div>
+
+      {/* Billing toggle */}
+      <div className="fade-up-1" style={{ display:"flex", justifyContent:"center", marginBottom:28 }}>
+        <div style={{
+          background:T.card, border:`1px solid ${T.border}`,
+          borderRadius:10, padding:4, display:"flex", gap:4
+        }}>
+          {["monthly","yearly"].map(b=>(
+            <button key={b} onClick={()=>setBilling(b)} style={{
+              padding:"8px 20px", borderRadius:7,
+              background: billing===b ? T.accent : "transparent",
+              border:"none", cursor:"pointer",
+              color: billing===b ? "#000" : T.muted,
+              fontFamily:"'Syne',sans-serif", fontSize:13, fontWeight:700,
+              textTransform:"capitalize", transition:"all 0.2s"
+            }}>
+              {b} {b==="yearly" && <span style={{ fontSize:11 }}>(-20%)</span>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Plan cards */}
+      <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr 1fr", gap:16, marginBottom:28 }}>
+        {plans.map((plan,i)=>(
+          <div key={plan.id} onClick={()=>setSelected(plan.id)} className={`card-hover fade-up-${i+1}`} style={{
+            background:T.card,
+            border:`2px solid ${selected===plan.id ? plan.color : T.border}`,
+            borderRadius:14, padding:24, cursor:"pointer", position:"relative",
+            transition:"all 0.2s"
+          }}>
+            {plan.badge && (
+              <div style={{
+                position:"absolute", top:-11, left:"50%", transform:"translateX(-50%)",
+                background:plan.color, color:"#000",
+                padding:"3px 12px", borderRadius:12, fontSize:10, fontWeight:800,
+                whiteSpace:"nowrap", letterSpacing:"0.08em"
+              }}>{plan.badge}</div>
+            )}
+
+            <div style={{ fontSize:12, color:T.muted, textTransform:"uppercase", letterSpacing:"0.1em", marginBottom:8 }}>{plan.name}</div>
+            <div style={{ marginBottom:20 }}>
+              <span style={{ fontSize:32, fontWeight:800, letterSpacing:"-0.04em", color:plan.color }}>
+                ${plan.price}
+              </span>
+              <span style={{ fontSize:13, color:T.muted }}>/{billing==="monthly"?"mo":"mo (billed yearly)"}</span>
+            </div>
+
+            <div style={{ display:"flex", flexDirection:"column", gap:10, marginBottom:22 }}>
+              {plan.features.map((f,j)=>(
+                <div key={j} style={{ display:"flex", gap:8, alignItems:"flex-start" }}>
+                  <span style={{ color:plan.color, fontSize:13, flexShrink:0 }}>✓</span>
+                  <span style={{ fontSize:13, color:T.muted }}>{f}</span>
+                </div>
+              ))}
+            </div>
+
+            <button style={{
+              width:"100%", padding:"11px 0",
+              background: selected===plan.id ? plan.color : "transparent",
+              border:`1px solid ${plan.color}`,
+              borderRadius:8, cursor:"pointer",
+              fontFamily:"'Syne',sans-serif", fontSize:13, fontWeight:700,
+              color: selected===plan.id ? "#000" : plan.color,
+              transition:"all 0.2s"
+            }}>
+              {plan.id==="free" ? "Current Plan" : "Select Plan"}
+            </button>
+          </div>
+        ))}
+      </div>
+
+      {/* Stripe CTA */}
+      {selected !== "free" && (
+        <div className="fade-up" style={{
+          background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:24,
+          display:"flex", alignItems:"center", justifyContent:"space-between", flexWrap:"wrap", gap:14
+        }}>
+          <div>
+            <div style={{ fontSize:15, fontWeight:700, marginBottom:4 }}>
+              Ready to upgrade to {plans.find(p=>p.id===selected)?.name}?
+            </div>
+            <div style={{ fontSize:13, color:T.muted }}>
+              Secure checkout via Stripe · Cancel anytime · Instant access
+            </div>
+          </div>
+          <button className="glow-btn" style={{
+            background:`linear-gradient(135deg, ${T.accent}, ${T.blue})`,
+            border:"none", borderRadius:10, color:"#000",
+            fontFamily:"'Syne',sans-serif", fontSize:15, fontWeight:700,
+            padding:"13px 32px", cursor:"pointer"
+          }}>
+            Pay with Stripe →
+          </button>
+        </div>
+      )}
+
+      <p style={{ textAlign:"center", fontSize:11, color:T.dim, marginTop:20 }}>
+        🔒 Powered by Stripe · 256-bit SSL · Cancel anytime · No hidden fees
+      </p>
+    </div>
+  );
+}
+
+// SETTINGS PAGE
+function SettingsPage() {
+  const [name, setName] = useState("Shiri");
+  const [email] = useState("shiri@wealthos.app");
+  const [currency, setCurrency] = useState("USD");
+  const [darkMode] = useState(true);
+
+  return (
+    <div style={{ maxWidth:600 }}>
+      <div className="fade-up" style={{ marginBottom:28 }}>
+        <h1 style={{ fontSize:24, fontWeight:800, letterSpacing:"-0.03em" }}>Settings</h1>
+        <p style={{ color:T.muted, fontSize:14, marginTop:4 }}>Manage your account and preferences.</p>
+      </div>
+
+      {[
+        {
+          title:"Profile",
+          content:(
+            <div style={{ display:"flex", flexDirection:"column", gap:16 }}>
+              <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:14 }}>
+                <div>
+                  <label>Display Name</label>
+                  <input value={name} onChange={e=>setName(e.target.value)}/>
+                </div>
+                <div>
+                  <label>Email</label>
+                  <input value={email} disabled style={{ opacity:0.5 }}/>
+                </div>
+              </div>
+              <div>
+                <label>Base Currency</label>
+                <select value={currency} onChange={e=>setCurrency(e.target.value)}>
+                  <option>USD</option><option>AED</option><option>EUR</option><option>GBP</option>
+                </select>
+              </div>
+            </div>
+          )
+        },
+        {
+          title:"Subscription",
+          content:(
+            <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+              <div>
+                <div style={{ fontSize:14, fontWeight:600, marginBottom:4 }}>Free Plan</div>
+                <div style={{ fontSize:12, color:T.muted }}>Limited to 1 portfolio and 10 assets.</div>
+              </div>
+              <button className="glow-btn" style={{
+                background:`linear-gradient(135deg, ${T.accent}, ${T.blue})`,
+                border:"none", borderRadius:8, color:"#000",
+                fontFamily:"'Syne',sans-serif", fontSize:13, fontWeight:700,
+                padding:"10px 20px", cursor:"pointer"
+              }}>Upgrade</button>
+            </div>
+          )
+        },
+        {
+          title:"Security",
+          content:(
+            <div style={{ display:"flex", flexDirection:"column", gap:12 }}>
+              {[
+                { label:"Two-Factor Authentication", status:"Disabled", on:false },
+                { label:"Login Notifications",       status:"Enabled",  on:true  },
+                { label:"Session Timeout",            status:"30 min",   on:true  },
+              ].map(s=>(
+                <div key={s.label} style={{ display:"flex", justifyContent:"space-between", alignItems:"center" }}>
+                  <span style={{ fontSize:13 }}>{s.label}</span>
+                  <div style={{
+                    width:38, height:20, borderRadius:10,
+                    background: s.on ? T.accent : T.border,
+                    position:"relative", cursor:"pointer", transition:"background 0.2s"
+                  }}>
+                    <div style={{
+                      position:"absolute", width:14, height:14, borderRadius:7,
+                      background:"#fff", top:3, left: s.on?20:4, transition:"left 0.2s"
+                    }}/>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        },
+      ].map((section,i)=>(
+        <div key={i} className={`fade-up-${i+1} card-hover`} style={{
+          background:T.card, border:`1px solid ${T.border}`, borderRadius:12, padding:24, marginBottom:14
+        }}>
+          <div style={{ fontSize:13, color:T.muted, textTransform:"uppercase", letterSpacing:"0.08em", marginBottom:16 }}>
+            {section.title}
+          </div>
+          {section.content}
+        </div>
+      ))}
+
+      <button style={{
+        background:"transparent", border:`1px solid ${T.red}44`,
+        borderRadius:8, color:T.red, padding:"10px 20px",
+        fontFamily:"'Syne',sans-serif", fontSize:13, fontWeight:600, cursor:"pointer",
+        marginTop:4, transition:"border-color 0.2s"
+      }}>Sign out</button>
+    </div>
+  );
+}
+
+// ─── MAIN APP ─────────────────────────────────────────────────────
+export default function WealthOS() {
+  const [page, setPage]   = useState("login");
+  const [nav, setNav]     = useState("dashboard");
+  const [loggedIn, setLoggedIn] = useState(false);
+
+  const navItems = [
+    { id:"dashboard",    label:"Dashboard",  icon:"▦" },
+    { id:"analytics",    label:"Analytics",  icon:"↗" },
+    { id:"add",          label:"Add Asset",  icon:"+" },
+    { id:"learn",        label:"Learn",      icon:"◈" },
+    { id:"subscription", label:"Upgrade",    icon:"✦" },
+    { id:"settings",     label:"Settings",   icon:"⚙" },
+  ];
+
+  useEffect(() => {
+    const style = document.createElement("style");
+    style.textContent = globalCSS;
+    document.head.appendChild(style);
+    return () => document.head.removeChild(style);
+  }, []);
+
+  if (!loggedIn) {
+    return <LoginPage onLogin={() => setLoggedIn(true)} />;
+  }
+
+  const renderPage = () => {
+    switch(nav) {
+      case "dashboard":    return <DashboardPage/>;
+      case "analytics":    return <AnalyticsPage/>;
+      case "add":          return <AddAssetPage/>;
+      case "learn":        return <LearnPage/>;
+      case "subscription": return <SubscriptionPage/>;
+      case "settings":     return <SettingsPage/>;
+      default:             return <DashboardPage/>;
+    }
+  };
+
+  return (
+    <div style={{ display:"flex", minHeight:"100vh", background:T.bg }}>
+      {/* SIDEBAR */}
+      <aside style={{
+        width:220, background:T.surface, borderRight:`1px solid ${T.border}`,
+        display:"flex", flexDirection:"column", padding:"24px 16px",
+        position:"sticky", top:0, height:"100vh", flexShrink:0
+      }}>
+        <div style={{ marginBottom:32, paddingLeft:8 }}>
+          <Logo/>
+        </div>
+
+        <nav style={{ flex:1, display:"flex", flexDirection:"column", gap:3 }}>
+          {navItems.map(item=>(
+            <button key={item.id} onClick={()=>setNav(item.id)}
+              className={`nav-item ${nav===item.id?"active":""}`} style={{
+                display:"flex", alignItems:"center", gap:10,
+                padding:"10px 12px", borderRadius:9, border:"none", cursor:"pointer",
+                background: nav===item.id ? `${T.accent}12` : "transparent",
+                color: nav===item.id ? T.accent : T.muted,
+                fontFamily:"'Syne',sans-serif", fontSize:13, fontWeight:600,
+                textAlign:"left", width:"100%"
+              }}>
+              <span style={{ fontSize:15, width:20, textAlign:"center" }}>{item.icon}</span>
+              {item.label}
+            </button>
+          ))}
+        </nav>
+
+        {/* Upgrade nudge */}
+        <div style={{
+          background:`linear-gradient(135deg, ${T.accent}18, ${T.blue}18)`,
+          border:`1px solid ${T.accent}33`, borderRadius:10, padding:14, marginTop:16
+        }}>
+          <div style={{ fontSize:12, fontWeight:700, marginBottom:4 }}>Free Plan</div>
+          <div style={{ fontSize:11, color:T.muted, marginBottom:10, lineHeight:1.4 }}>
+            1/10 assets used. Upgrade for unlimited.
+          </div>
+          <div className="progress-bar"><div className="progress-fill" style={{ width:"10%", background:T.accent }}/></div>
+        </div>
+
+        {/* User avatar */}
+        <div style={{
+          display:"flex", alignItems:"center", gap:10,
+          marginTop:16, padding:"10px 12px",
+          background:T.card, borderRadius:10, border:`1px solid ${T.border}`
+        }}>
+          <div style={{
+            width:32, height:32, borderRadius:8,
+            background:`linear-gradient(135deg, ${T.accent}, ${T.blue})`,
+            display:"flex", alignItems:"center", justifyContent:"center",
+            fontWeight:800, fontSize:14, color:"#000"
+          }}>S</div>
+          <div>
+            <div style={{ fontSize:12, fontWeight:700 }}>Shiri</div>
+            <div style={{ fontSize:10, color:T.muted }}>Free Plan</div>
+          </div>
+        </div>
+      </aside>
+
+      {/* MAIN CONTENT */}
+      <main style={{
+        flex:1, padding:"32px 36px", overflowY:"auto", maxWidth:"calc(100vw - 220px)"
+      }}>
+        {renderPage()}
+      </main>
+    </div>
+  );
+}
